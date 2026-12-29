@@ -251,6 +251,7 @@ impl Collection {
     /// Updates entity labels according to the provided mappings.
     ///
     /// Replaces labels matching the mapping keys with their corresponding values.
+    /// Mapping a label to the empty string removes it.
     pub fn update_labels(&mut self, mappings: impl IntoIterator<Item = (String, String)>) {
         let mapping: BTreeMap<Label, Label> = mappings
             .into_iter()
@@ -261,7 +262,10 @@ impl Collection {
             let labels = node.labels_mut();
             let to_add: BTreeSet<Label> = labels
                 .iter()
-                .filter_map(|label| mapping.get(label).cloned())
+                .filter_map(|label| mapping.get(label))
+                // Keep empty targets in the mapping so retain still removes their sources (#60).
+                .filter(|target| !target.as_str().is_empty())
+                .cloned()
                 .collect();
             labels.retain(|label| !mapping.contains_key(label));
             labels.extend(to_add);
@@ -580,6 +584,18 @@ mod tests {
         coll.update_labels([("old".to_string(), "new".to_string())]);
 
         assert_eq!(labels_of(&coll, 0), vec!["kept", "new"]);
+    }
+
+    #[test]
+    fn update_labels_drops_labels_mapped_to_the_empty_string() {
+        let mut coll = Collection::new();
+        coll.insert(entity_with_labels("https://a.test/", &["drop"]));
+        coll.insert(entity_with_labels("https://b.test/", &["drop", "keep"]));
+
+        coll.update_labels([("drop".to_string(), String::new())]);
+
+        assert_eq!(labels_of(&coll, 0), Vec::<&str>::new());
+        assert_eq!(labels_of(&coll, 1), vec!["keep"]);
     }
 
     /// Two labels mapping onto one name collapse into a single label, since labels are a set.
